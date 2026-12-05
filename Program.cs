@@ -1,11 +1,7 @@
 ﻿using VkToDiscordReplication;
 
-/*
- * APP VERSION
- * -----------------
- * 1.0.10
- * -----------------
- */
+string appVersion = typeof(App).Assembly.GetName().Version!.ToString(3);
+Console.WriteLine($"VkToDiscordReplication {appVersion}");
 
 var app = new App();
 await app.RunAsync();
