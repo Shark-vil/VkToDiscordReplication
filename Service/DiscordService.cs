@@ -56,7 +56,9 @@ internal static class DiscordService
             catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or IOException)
             {
                 Logger.LogWarning("[{Source}] Discord request failed ({Error})", source, ex.GetType().Name);
-                return (HttpStatusCode)0;
+                status = 0;
+                if (attempt < 2)
+                    await Task.Delay(TimeSpan.FromSeconds(attempt + 1));
             }
         }
         Logger.LogWarning("[{Source}] Discord rejected the message (HTTP {Status})", source, (int)status);

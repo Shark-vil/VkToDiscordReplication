@@ -132,6 +132,17 @@ try
     await AcceptAsync(listener, 400, "application/json");
     Check(await bad == HttpStatusCode.BadRequest, "a rejected Discord message is not a success");
 
+    var disconnected = DiscordService.SendWebhookAsync(bot.Config.DiscordWebhook, bot.IdFromLog, embed, []);
+    var interrupted = await listener.GetContextAsync().WaitAsync(TimeSpan.FromSeconds(5));
+    using (var reader = new StreamReader(interrupted.Request.InputStream))
+        await reader.ReadToEndAsync();
+    interrupted.Response.StatusCode = 200;
+    interrupted.Response.ContentLength64 = 100;
+    await interrupted.Response.OutputStream.WriteAsync(new byte[] { 123 });
+    interrupted.Response.Abort();
+    await AcceptAsync(listener, 200, "application/json");
+    Check(await disconnected == null, "retry a disconnected webhook request as the old VK publisher did");
+
     await CheckStoryPollingAsync(bot, listener, directory.FullName);
     await CheckVkLongPollAsync(listener, bot.Config.DiscordWebhook);
     await CheckTelegramAsync(listener, telegramOnly.Telegram.Single(), bot.Config.DiscordWebhook, directory.FullName);
