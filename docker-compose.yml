@@ -1,0 +1,9 @@
+services:
+  replica:
+    build: .
+    user: "${VKTODISCORD_UID:-1000}:${VKTODISCORD_GID:-1000}"
+    environment:
+      VKTODISCORD_CONFIG_PATH: /config/config.json
+    volumes:
+      - ./config:/config
+    restart: unless-stopped

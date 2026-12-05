@@ -75,8 +75,30 @@ tmux new-session -d -s vktodiscord ./VkToDiscordReplication
             // Произвольный аватар сообщества
             "custom_avatar": "",
             // Текст который бот пишет перед embed
-            "alert_text": "@everyone 📢 Новый пост в группе!"
+            "alert_text": "@everyone 📢 Новый пост в группе!",
+            // Лимит загрузки вашего канала Discord, в МиБ
+            "discord_upload_limit_mib": 20,
+            // Максимальная длительность загружаемого видео, в секундах
+            "max_video_duration_seconds": 180,
+            // Прокси для yt-dlp, например socks5://proxy.example:1080
+            "yt_dlp_proxy": ""
         }
     ]
 }
 ```
+
+При запуске программа добавляет недостающие поля в существующий конфиг и сохраняет установленные значения. Чтобы указать другой путь к файлу, задайте переменную `VKTODISCORD_CONFIG_PATH`.
+
+## Docker Compose
+
+Создайте каталог `config`. На Linux с UID или GID, отличными от `1000`, укажите свои идентификаторы для доступа контейнера к каталогу.
+
+```sh
+mkdir -p config
+export VKTODISCORD_UID=$(id -u) VKTODISCORD_GID=$(id -g)
+docker compose run --build --rm replica
+```
+
+Отредактируйте `config/config.json` на хосте и запустите `docker compose up -d`. После следующих правок применяйте их через `docker compose restart replica`. В этом же каталоге бот хранит данные о доставленных постах и обработанных историях VK.
+
+В образ включены `yt-dlp`, `ffmpeg` и `ffprobe`. При запуске без Docker их можно установить в `PATH`. Поддержанные вложения и ограничения токена описаны в [MEDIA_SUPPORT.md](MEDIA_SUPPORT.md).
