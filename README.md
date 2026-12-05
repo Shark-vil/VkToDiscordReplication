@@ -12,6 +12,8 @@
 
 ## Для работы требуется NET 8
 
+Готовый пакет для Linux x64 доступен в разделе **Artifacts** успешной сборки **Build Linux package** в GitHub Actions. Распакуйте архив `VkToDiscordReplication-linux-x64.tar.gz` целиком, чтобы рядом с программой остался каталог `Assets`.
+
 Пример установки на Debian 12
 
 ```bash

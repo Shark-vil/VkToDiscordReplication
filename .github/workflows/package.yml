@@ -1,0 +1,32 @@
+name: Build Linux package
+
+on:
+  push:
+    branches: [master]
+    tags: ['v*']
+  pull_request:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 8.0.x
+      - name: Run replication checks
+        run: dotnet run --project Tests/VkToDiscordReplication.Checks.csproj -c Release
+      - name: Publish for Linux x64
+        run: dotnet publish VkToDiscordReplication.csproj -c Release -r linux-x64 --self-contained false -p:PublishSingleFile=true -o artifacts/linux-x64
+      - name: Archive package
+        run: tar -czf artifacts/VkToDiscordReplication-linux-x64.tar.gz -C artifacts/linux-x64 .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: VkToDiscordReplication-linux-x64
+          path: artifacts/VkToDiscordReplication-linux-x64.tar.gz
+          if-no-files-found: error
