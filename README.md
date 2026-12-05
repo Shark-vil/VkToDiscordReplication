@@ -128,7 +128,7 @@ Workflow `Publish Docker image` публикует образ для Linux x64 �
 ```yaml
 services:
   replica:
-    image: ghcr.io/shark-vil/vktodiscordreplication:latest
+    image: ghcr.io/shark-vil/vk-telegram-repost-to-discord:latest
     environment:
       VKTODISCORD_CONFIG_PATH: /config/config.json
     volumes:
