@@ -1,5 +1,6 @@
 ﻿using Microsoft.Extensions.Logging;
 using System.Collections.Concurrent;
+using System.Text.Json;
 using VkToDiscordReplication.Helpers;
 using VkToDiscordReplication.Models;
 using VkToDiscordReplication.Models.Config;
@@ -9,7 +10,9 @@ using VkToDiscordReplication.Models.VKAPI.LongPollUpdate;
 
 namespace VkToDiscordReplication.Service
 {
-    internal sealed class VkReplicationService(Func<BotProfile, Task<GetLongPollServerItem>>? getLongPollServer = null)
+    internal sealed class VkReplicationService(
+        Func<BotProfile, Task<GetLongPollServerItem>>? getLongPollServer = null,
+        Func<BotProfile, Task<JsonElement>>? getLongPollSettings = null)
     {
         private readonly ILogger<VkReplicationService> _logger = LoggerService.GetLogger<VkReplicationService>();
         private readonly ConcurrentDictionary<string, VkStoryService> _storiesByWebhook = new(StringComparer.Ordinal);
@@ -41,7 +44,33 @@ namespace VkToDiscordReplication.Service
             _logger.LogInformation("Starting a group bot - {0}", bot.IdFromLog);
 
             var stories = _storiesByWebhook.GetOrAdd(config.DiscordWebhook, webhook => new VkStoryService(webhook));
-            await RunWallAsync(bot, groupId, stories);
+            await Task.WhenAll(RunWallAsync(bot, groupId, stories), LogLongPollSettingsAsync(bot));
+        }
+
+        private async Task LogLongPollSettingsAsync(BotProfile bot)
+        {
+            try
+            {
+                var result = await (getLongPollSettings ?? VkApiService.GetLongPollSettingsAsync)(bot);
+                var settings = result.Get("response");
+                var events = settings.Get("events");
+                if (events.ValueKind != JsonValueKind.Object)
+                {
+                    _logger.LogWarning("[{Group}] Could not read VK Long Poll settings (VK error {Code})",
+                        bot.IdFromLog, result.Get("error").Number("error_code"));
+                    return;
+                }
+
+                bool enabled = settings.Flag("is_enabled");
+                bool wallPosts = events.Flag("wall_post_new");
+                _logger.Log(enabled && wallPosts ? LogLevel.Information : LogLevel.Warning,
+                    "[{Group}] VK Long Poll settings: enabled={Enabled}, wall_post_new={WallPosts}, events API={Version}",
+                    bot.IdFromLog, enabled, wallPosts, settings.String("api_version") ?? "unknown");
+            }
+            catch (Exception ex) when (ex is HttpRequestException or JsonException or OperationCanceledException)
+            {
+                _logger.LogWarning("[{Group}] Could not read VK Long Poll settings ({Error})", bot.IdFromLog, ex.GetType().Name);
+            }
         }
 
         private async Task RunWallAsync(BotProfile bot, long groupId, VkStoryService stories)

@@ -251,13 +251,16 @@ static async Task<string> AcceptAsync(HttpListener listener, int status, string 
 
 static async Task CheckVkLongPollAsync(HttpListener listener, string webhook)
 {
+    using var settings = JsonDocument.Parse("""
+        {"response":{"is_enabled":true,"api_version":"5.150","events":{"wall_post_new":0}}}
+        """);
     int sessions = 0;
     var service = new VkReplicationService(_ => Task.FromResult(new GetLongPollServerItem
     {
         Server = listener.Prefixes.Single() + "vk",
         Key = (++sessions).ToString(),
         Ts = (sessions * 100).ToString()
-    }));
+    }), _ => Task.FromResult(settings.RootElement));
     var run = service.RunAsync(new AppConfigDataItem
     {
         GroupId = "42",

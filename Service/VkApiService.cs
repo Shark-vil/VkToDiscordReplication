@@ -9,6 +9,18 @@ namespace VkToDiscordReplication.Service
 {
     internal static class VkApiService
     {
+        internal static async Task<JsonElement> GetLongPollSettingsAsync(BotProfile bot)
+        {
+            string url = UrlHelper.SetQueryFromUrl("https://api.vk.com/method/groups.getLongPollSettings", new()
+            {
+                { "access_token", bot.Config.AccessToken },
+                { "group_id", bot.Config.GroupId },
+                { "v", string.IsNullOrWhiteSpace(bot.Config.LongpollVersion) ? "5.150" : bot.Config.LongpollVersion }
+            });
+            using var json = JsonDocument.Parse(await HttpService.GetAsync(url, TimeSpan.FromSeconds(5)));
+            return json.RootElement.Clone();
+        }
+
         public static async Task<GetLongPollServerItem> GetLongPollServerAsync(BotProfile bot)
         {
             string apiUrl = UrlHelper.SetQueryFromUrl(
