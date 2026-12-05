@@ -8,9 +8,9 @@ using VkToDiscordReplication.Models.VKAPI.LongPollUpdate;
 
 namespace VkToDiscordReplication.Service;
 
-internal sealed class StoryService
+internal sealed class VkStoryService
 {
-    private static readonly ILogger Logger = LoggerService.GetLogger(nameof(StoryService));
+    private static readonly ILogger Logger = LoggerService.GetLogger(nameof(VkStoryService));
     private static readonly TimeSpan Interval = TimeSpan.FromMinutes(5);
 
     private readonly string _directory = Path.GetDirectoryName(ConfigService.ConfigPath)!;
@@ -32,7 +32,7 @@ internal sealed class StoryService
         internal bool HasUnsavedChanges;
     }
 
-    internal StoryService(string webhook, TimeProvider? clock = null,
+    internal VkStoryService(string webhook, TimeProvider? clock = null,
         Func<BotProfile, Task<IReadOnlyList<JsonElement>>>? getStories = null)
     {
         _destination = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(webhook)))[..16];
@@ -47,7 +47,7 @@ internal sealed class StoryService
         await _publication.WaitAsync();
         try
         {
-            if (!await DiscordService.PublishPostAsync(bot, post))
+            if (!await VkPostPublisher.PublishPostAsync(bot, post))
                 return false;
 
             Interlocked.Exchange(ref _lastWallPublication, _clock.GetTimestamp());
@@ -138,7 +138,7 @@ internal sealed class StoryService
             {
                 try
                 {
-                    if (!await DiscordService.PublishStoryAsync(bot, story))
+                    if (!await VkPostPublisher.PublishStoryAsync(bot, story))
                         continue;
                 }
                 catch (Exception ex)

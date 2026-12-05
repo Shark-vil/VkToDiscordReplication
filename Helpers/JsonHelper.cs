@@ -2,7 +2,7 @@ using System.Text.Json;
 
 namespace VkToDiscordReplication.Helpers;
 
-internal static class VkJson
+internal static class JsonHelper
 {
     internal static JsonElement Get(this JsonElement value, string name) =>
         value.ValueKind == JsonValueKind.Object && value.TryGetProperty(name, out var item) ? item : default;

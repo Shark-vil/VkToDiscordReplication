@@ -11,15 +11,13 @@ internal sealed record VkMedia(string Label, string Url, string? Thumbnail, IEnu
     long Duration = 0, long Size = 0, bool IsGif = false, bool CanExtract = false, bool IsPhoto = false,
     bool IsWebm = false);
 
-internal sealed class MediaService(string directory, AppConfigDataItem config)
+internal sealed class VkMediaService(string directory, AppConfigDataItem config)
 {
-    internal const long RequestFileBudget = 24 * 1024 * 1024;
-    internal const int MaxFiles = 10;
     private const long PreviewLimit = 3 * 1024 * 1024;
     private static readonly string Assets = Path.Combine(AppContext.BaseDirectory, "Assets");
     private readonly int _durationLimit = Math.Clamp(config.MaxVideoDurationSeconds, 1, 3600);
 
-    internal long FileLimit => Math.Clamp(config.DiscordUploadLimitMiB, 1, 24) * 1024L * 1024L;
+    internal long FileLimit => DiscordService.FileLimit(config.DiscordUploadLimitMiB);
 
     internal async Task<(string? File, string? Thumbnail)> DownloadAsync(VkMedia media, long availableBytes, CancellationToken token)
     {

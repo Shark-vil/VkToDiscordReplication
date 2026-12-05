@@ -4,7 +4,10 @@ namespace VkToDiscordReplication.Models.Config
 {
     internal class AppConfigData
     {
-        [JsonPropertyName("groups")]
-        public AppConfigDataItem[] Groups { get; set; } = [ new AppConfigDataItem() ];
+        [JsonPropertyName("vk")]
+        public AppConfigDataItem[] Vk { get; set; } = [ new AppConfigDataItem() ];
+
+        [JsonPropertyName("telegram")]
+        public TelegramLinkConfig[] Telegram { get; set; } = [];
     }
 }

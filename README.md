@@ -1,4 +1,4 @@
-# Репликация постов из ВК (VK) в Дискорд (Discord)
+# Репликация постов из VK и Telegram в Discord
 
 ## Демонстрация
 
@@ -54,7 +54,7 @@ tmux new-session -d -s vktodiscord ./VkToDiscordReplication
 ```json
 {
     // Список сообществ
-    "groups": [
+    "vk": [
         {
             // Токен доступа к сообществу с доступом "управление сообществом" и "стена сообщества"
             "access_token": "vk1.a.SFZNCNA...",
@@ -89,6 +89,36 @@ tmux new-session -d -s vktodiscord ./VkToDiscordReplication
 
 При запуске программа добавляет недостающие поля в существующий конфиг и сохраняет установленные значения. Чтобы указать другой путь к файлу, задайте переменную `VKTODISCORD_CONFIG_PATH`.
 
+В старых конфигах поддерживается ключ `groups`. Если указаны оба ключа, приложение использует `vk`, даже если этот массив пуст.
+
+## Репосты из Telegram
+
+1. Создайте бота через [@BotFather](https://t.me/BotFather) и добавьте его в исходный Telegram-канал. Публиковать сообщения в Telegram бот не будет.
+2. Создайте вебхук в нужном канале Discord.
+3. Заполните секцию `telegram` в том же `config.json` и перезапустите приложение. Каждая запись связывает отдельного Telegram-бота, один Telegram-канал и один Discord-вебхук. Для этого бота должен работать один экземпляр приложения без входящего вебхука Telegram. [Telegram Bot API](https://core.telegram.org/bots/api#getupdates)
+
+Пример конфигурации для Telegram.
+
+```json
+{
+    "vk": [],
+    "telegram": [
+        {
+            "bot_token": "123456789:BOT_TOKEN",
+            "channel": "@my_channel",
+            "discord_webhook": "https://discord.com/api/webhooks/WEBHOOK_ID/WEBHOOK_TOKEN",
+            "discord_upload_limit_mib": 20
+        }
+    ]
+}
+```
+
+Для закрытого канала укажите числовой ID строкой, например `"-1001234567890"` для ссылки на пост `https://t.me/c/1234567890/42`. Для одновременной работы с VK сохраните сообщества в секции `vk`. Настройки оформления `custom_name`, `custom_avatar`, `embed_color` и `alert_text` можно задать отдельно для каждой связи.
+
+Пересылаются новые посты с текстом, ссылками, подписями, фото, видео, GIF, файлами, аудио, голосовыми, кружками и стикерами. Альбомы собираются в одну публикацию, опросы передаются текстом с вариантами ответа. При превышении лимита загрузки остаётся ссылка на оригинал. Посты до первого запуска связи, правки и публикации с включённой защитой от пересылки пропускаются.
+
+Очередь Telegram хранится в файле `telegram-*.json` рядом с конфигом. Telegram хранит непрочитанные обновления до 24 часов и ограничивает скачивание через облачный Bot API размером 20 МБ на файл. [Telegram Bot API](https://core.telegram.org/bots/api#getting-updates) · [Скачивание файлов](https://core.telegram.org/bots/api#getfile)
+
 ## Docker Compose
 
 Workflow `Publish Docker image` публикует образ для Linux x64 в GitHub Packages. Ветка `master` обновляет тег `latest`, а Git-теги вида `v1.2.3` публикуются как одноимённые теги образа.
@@ -115,7 +145,7 @@ docker compose pull
 docker compose run --rm replica
 ```
 
-Отредактируйте `config/config.json` на хосте от `root` или через `sudoedit config/config.json` и запустите `docker compose up -d`. После следующих правок снова назначьте владельца файла командой `sudo chown 1654 ./config/config.json`, если редактор сменил его, и выполните `docker compose restart replica`. В этом же каталоге бот хранит данные о доставленных постах и обработанных историях VK.
+Отредактируйте `config/config.json` на хосте от `root` или через `sudoedit config/config.json` и запустите `docker compose up -d`. После следующих правок снова назначьте владельца файла командой `sudo chown 1654 ./config/config.json`, если редактор сменил его, и выполните `docker compose restart replica`. В этом же каталоге приложение хранит очередь Telegram и данные о доставленных постах и обработанных историях VK.
 
 Если пакет закрыт, перед скачиванием выполните `docker login ghcr.io` под аккаунтом с доступом к нему. Для обновления образа выполните `docker compose pull && docker compose up -d`.
 

@@ -3,6 +3,7 @@ using System.Net;
 using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
+using VkToDiscordReplication.Models.Config;
 using VkToDiscordReplication.Helpers;
 using VkToDiscordReplication.Models;
 using VkToDiscordReplication.Models.VKAPI.LongPollUpdate;
@@ -17,7 +18,9 @@ try
     string config = Path.Combine(directory.FullName, "config.json");
     Environment.SetEnvironmentVariable(configVariable, config);
     await ConfigService.GetConfigAsync();
-    Check(File.Exists(config), "bootstrap config");
+    using (var json = JsonDocument.Parse(await File.ReadAllTextAsync(config)))
+        Check(json.RootElement.GetProperty("vk").GetArrayLength() == 1
+            && !json.RootElement.TryGetProperty("groups", out _), "bootstrap config with canonical VK key");
     await File.WriteAllTextAsync(config, """
         {
             // Old configuration
@@ -26,7 +29,8 @@ try
         }
         """);
     var upgraded = await ConfigService.GetConfigAsync();
-    Check(upgraded.Groups[0].DiscordUploadLimitMiB == 7 && upgraded.Groups[1].DiscordUploadLimitMiB == 20,
+    Check(upgraded.Telegram.Length == 0, "existing VK configuration needs no Telegram settings");
+    Check(upgraded.Vk[0].DiscordUploadLimitMiB == 7 && upgraded.Vk[1].DiscordUploadLimitMiB == 20,
         "preserve existing settings and add defaults per group");
     string migrated = await File.ReadAllTextAsync(config);
     using (var json = JsonDocument.Parse(migrated))
@@ -34,9 +38,25 @@ try
         Check(json.RootElement.GetProperty("custom_extension").GetBoolean(), "preserve unknown root key");
         Check(json.RootElement.GetProperty("groups")[0].GetProperty("unknown").GetInt32() == 123, "preserve unknown group key");
         Check(json.RootElement.GetProperty("groups")[1].TryGetProperty("yt_dlp_proxy", out _), "persist new proxy setting");
+        Check(!json.RootElement.TryGetProperty("vk", out _), "preserve legacy config layout");
     }
     await ConfigService.GetConfigAsync();
     Check(migrated == await File.ReadAllTextAsync(config), "migration is idempotent");
+
+    await File.WriteAllTextAsync(config, """{"vk":[{"group_id":"42"}]}""");
+    var canonical = await ConfigService.GetConfigAsync();
+    Check(canonical.Vk.Single().GroupId == "42" && canonical.Vk.Single().DiscordUploadLimitMiB == 20,
+        "read the canonical VK key with defaults");
+
+    await File.WriteAllTextAsync(config, """{"groups":[{"group_id":"42"}],"vk":[]}""");
+    Check((await ConfigService.GetConfigAsync()).Vk.Length == 0, "an explicit empty VK array takes precedence");
+
+    await File.WriteAllTextAsync(config, """
+        {"telegram":[{"bot_token":"123:test", "channel":"@example", "discord_webhook":"https://example.com/hook"}]}
+        """);
+    var telegramOnly = await ConfigService.GetConfigAsync();
+    Check(telegramOnly.Vk.Length == 0 && telegramOnly.Telegram.Single().DiscordUploadLimitMiB == 20,
+        "Telegram-only configuration with default upload limit");
 
     using var feed = JsonDocument.Parse("""
         {"items":[{"type":"stories","owner_id":-42,"stories":[{"owner_id":-42,"id":2,"type":"photo"}]},
@@ -60,7 +80,7 @@ try
                 "photo":{"sizes":[{"url":"https://example.com/cover.jpg","width":800}]}}}
           ]}]}
         """)!;
-    var bot = new BotProfile(upgraded.Groups[0]) { GroupName = "Проверка" };
+    var bot = new BotProfile(upgraded.Vk[0]) { GroupName = "Проверка" };
     string source = VkPostRenderer.PostUrl(post, -42);
     var renderer = new VkPostRenderer(bot, source);
     await renderer.AddPostAsync(post);
@@ -82,7 +102,7 @@ try
     listener.Start();
     bot.Config.DiscordWebhook = $"http://127.0.0.1:{port}/hook?thread_id=55&wait=false";
 
-    var publish = DiscordService.PublishPostAsync(bot, post);
+    var publish = VkPostPublisher.PublishPostAsync(bot, post);
     string first = await AcceptAsync(listener, 413, "multipart/form-data");
     Check(first.Contains("attachment://preview-1.png") && first.Contains("attachment://preview-2.png"),
         "video and GIF placeholders when duration or size exceeds limit");
@@ -90,16 +110,17 @@ try
     Check(await publish && fallback.Contains("video-44_8") && fallback.Contains("doc-44_9"),
         "rejected upload preserves the post and canonical source links");
 
-    var retry = DiscordService.SendWebhookAsync(bot, embed, []);
+    var retry = DiscordService.SendWebhookAsync(bot.Config.DiscordWebhook, bot.IdFromLog, embed, []);
     await AcceptAsync(listener, 429, "application/json", """{"retry_after":0.01}""");
     await AcceptAsync(listener, 200, "application/json");
     Check(await retry == null, "retry 429");
 
-    var bad = DiscordService.SendWebhookAsync(bot, embed, []);
+    var bad = DiscordService.SendWebhookAsync(bot.Config.DiscordWebhook, bot.IdFromLog, embed, []);
     await AcceptAsync(listener, 400, "application/json");
     Check(await bad == HttpStatusCode.BadRequest, "a rejected Discord message is not a success");
 
     await CheckStoryPollingAsync(bot, listener, directory.FullName);
+    await CheckTelegramAsync(listener, telegramOnly.Telegram.Single(), bot.Config.DiscordWebhook, directory.FullName);
 
     if (args.Contains("--media"))
     {
@@ -109,9 +130,9 @@ try
             { UseShellExecute = false })!;
         await ffmpeg.WaitForExitAsync();
         Check(ffmpeg.ExitCode == 0, "generate a local MP4 fixture");
-        var service = new MediaService(directory.FullName, bot.Config);
+        var service = new VkMediaService(directory.FullName, bot.Config);
         string? preview = await service.PreviewAsync(renderer.Media[0], null, media);
-        Check(preview != null && MediaService.PhotoExtension(preview) == ".jpg", "generate a real Play-overlay preview");
+        Check(preview != null && VkMediaService.PhotoExtension(preview) == ".jpg", "generate a real Play-overlay preview");
     }
 
     Console.WriteLine("Replication checks passed.");
@@ -140,7 +161,7 @@ static async Task CheckStoryPollingAsync(BotProfile bot, HttpListener listener, 
         """);
     var clock = new TestClock();
     int fetches = 0;
-    var stories = new StoryService(bot.Config.DiscordWebhook, clock, _ =>
+    var stories = new VkStoryService(bot.Config.DiscordWebhook, clock, _ =>
     {
         fetches++;
         return Task.FromResult<IReadOnlyList<JsonElement>>(feed.RootElement.Items().ToArray());
@@ -189,7 +210,7 @@ static async Task CheckStoryPollingAsync(BotProfile bot, HttpListener listener, 
     using var afterRestart = JsonDocument.Parse("""
         [{"owner_id":-42,"id":5,"clickable_stickers":{"clickable_stickers":[{"type":"post","post_owner_id":-42,"post_id":100}]}}]
         """);
-    var restarted = new StoryService(bot.Config.DiscordWebhook, clock, _ =>
+    var restarted = new VkStoryService(bot.Config.DiscordWebhook, clock, _ =>
         Task.FromResult<IReadOnlyList<JsonElement>>(afterRestart.RootElement.Items().ToArray()));
     clock.Advance(TimeSpan.FromMinutes(5));
     await restarted.CheckIfDueAsync(bot, 42).WaitAsync(TimeSpan.FromSeconds(5));
@@ -212,6 +233,119 @@ static async Task<string> AcceptAsync(HttpListener listener, int status, string 
     await context.Response.OutputStream.WriteAsync(bytes);
     context.Response.Close();
     return request;
+}
+
+static async Task CheckTelegramAsync(HttpListener listener, TelegramLinkConfig link, string webhook, string stateDirectory)
+{
+    link.DiscordWebhook = webhook;
+    using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+    var ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+    long date = DateTimeOffset.UtcNow.ToUnixTimeSeconds() + 60;
+    const string chat = """{"id":-1001234567890,"title":"Source channel","type":"channel"}""";
+    int downloads = 0, polls = 0;
+    using var client = new HttpClient(new TelegramTestHandler(async (request, token) =>
+    {
+        var uri = request.RequestUri!;
+        Check(uri.Host == "api.telegram.org", "Telegram requests stay on the API host");
+        if (uri.AbsolutePath.StartsWith("/file/", StringComparison.Ordinal))
+        {
+            downloads++;
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent([1, 2, 3]) };
+        }
+
+        using var args = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(token));
+        if (uri.AbsolutePath.EndsWith("/getChat", StringComparison.Ordinal))
+        {
+            Check(args.RootElement.String("chat_id") == "@example", "resolve a configured Telegram channel");
+            return TelegramResponse(chat);
+        }
+        if (uri.AbsolutePath.EndsWith("/getFile", StringComparison.Ordinal))
+        {
+            string? id = args.RootElement.String("file_id");
+            Check(id is "photo" or "document", "download only eligible files");
+            return TelegramResponse($$$"""{"file_path":"media/{{{id}}}","file_size":3}""");
+        }
+
+        Check(args.RootElement.Get("allowed_updates").Items().Single().GetString() == "channel_post",
+            "subscribe to new channel posts only");
+        long offset = args.RootElement.Number("offset");
+        switch (++polls)
+        {
+            case 1:
+                Check(offset == 0 && args.RootElement.Number("timeout") == 30, "first Telegram long poll");
+                return TelegramResponse($$$"""
+                    [
+                      {"update_id":10,"channel_post":{"date":1,"message_id":1,"chat":{{{chat}}},"text":"Old post"}},
+                      {"update_id":11,"edited_channel_post":{"date":{{{date}}},"message_id":2,"chat":{{{chat}}},"text":"Edited post"}},
+                      {"update_id":12,"channel_post":{"date":{{{date}}},"message_id":3,"chat":{"id":-100987},"text":"Other channel"}},
+                      {"update_id":13,"channel_post":{"date":{{{date}}},"message_id":4,"chat":{{{chat}}},"media_group_id":"album",
+                        "caption":"🙂 Read","caption_entities":[{"offset":3,"length":4,"type":"text_link","url":"https://example.com/link"}],
+                        "photo":[{"file_id":"too-large","width":900,"file_size":22000000},{"file_id":"photo","width":400,"file_size":3}]}},
+                      {"update_id":14,"channel_post":{"date":{{{date}}},"message_id":5,"chat":{{{chat}}},"text":"Protected",
+                        "has_protected_content":true}}
+                    ]
+                    """);
+            case 2:
+                Check(offset == 15 && args.RootElement.Number("timeout") == 1, "look for the rest of the album");
+                return TelegramResponse($$$"""
+                    [
+                      {"update_id":15,"channel_post":{"date":{{{date}}},"message_id":6,"chat":{{{chat}}},"media_group_id":"album",
+                        "document":{"file_id":"document","file_name":"report.pdf","file_size":3} }},
+                      {"update_id":16,"channel_post":{"date":{{{date}}},"message_id":7,"chat":{{{chat}}},
+                        "poll":{"question":"Choose","options":[{"text":"First"},{"text":"Second"}]} }},
+                      {"update_id":17,"channel_post":{"date":{{{date}}},"message_id":8,"chat":{{{chat}}},
+                        "video":{"file_id":"oversize","file_size":30000000} }}
+                    ]
+                    """);
+            case 3:
+                Check(offset == 18, "acknowledge only the durably queued updates");
+                var stateFile = Directory.EnumerateFiles(stateDirectory, "telegram-*.json").Single();
+                using (var saved = JsonDocument.Parse(await File.ReadAllTextAsync(stateFile, token)))
+                    Check(saved.RootElement.Get("Pending").Items().Count() == 4, "persist album and standalone posts before acknowledgment");
+                return TelegramResponse("[]");
+            default:
+                Check(offset == 0, "clear the acknowledged offset during idle polling");
+                ready.TrySetResult();
+                await Task.Delay(Timeout.InfiniteTimeSpan, token);
+                throw new InvalidOperationException();
+        }
+    }));
+
+    var service = new TelegramReplicationService(link, new TelegramApiService(link.BotToken, client), 123);
+    var run = service.RunAsync(cancellation.Token);
+    string album = await AcceptAsync(listener, 413, "multipart/form-data");
+    Check(album.Contains("telegram-1.jpg") && album.Contains("telegram-2-report.pdf"), "upload both album items together");
+    Check(album.Contains("[Read](https://example.com/link)") && album.Contains("https://t.me/c/1234567890/4"),
+        "preserve links and caption with a private-post URL");
+
+    string fallback = await AcceptAsync(listener, 200, "application/json");
+    Check(fallback.Contains("https://t.me/c/1234567890/4"), "upload rejection keeps the original album link");
+    string poll = await AcceptAsync(listener, 200, "application/json");
+    Check(poll.Contains("Choose") && poll.Contains("First") && poll.Contains("Second"), "publish Telegram poll as text");
+    string video = await AcceptAsync(listener, 400, "application/json");
+    Check(video.Contains("https://t.me/c/1234567890/8") && downloads == 2, "oversize files use source links only");
+    cancellation.Cancel();
+    await run;
+
+    using var afterRestart = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+    var restarted = new TelegramReplicationService(link, new TelegramApiService(link.BotToken, client), 123);
+    var resumed = restarted.RunAsync(afterRestart.Token);
+    string replayed = await AcceptAsync(listener, 200, "application/json");
+    Check(replayed.Contains("https://t.me/c/1234567890/8"), "restart retries the failed post and skips delivered posts");
+    await ready.Task.WaitAsync(afterRestart.Token);
+    afterRestart.Cancel();
+    await resumed;
+}
+
+static HttpResponseMessage TelegramResponse(string result) => new(HttpStatusCode.OK)
+{
+    Content = new StringContent("{\"ok\":true,\"result\":" + result + "}", Encoding.UTF8, "application/json")
+};
+
+sealed class TelegramTestHandler(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> send) : HttpMessageHandler
+{
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+        send(request, cancellationToken);
 }
 
 sealed class TestClock : TimeProvider

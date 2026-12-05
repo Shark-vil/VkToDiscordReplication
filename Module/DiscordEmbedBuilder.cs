@@ -10,12 +10,13 @@ internal sealed class DiscordEmbedBuilder
     private readonly List<DiscordEmbedItem> _images = new();
     private readonly StringBuilder _text = new();
 
-    internal DiscordEmbedBuilder(string url, string author, string avatar, int? color)
+    internal DiscordEmbedBuilder(string url, string author, string? avatar, int? color, string? title = null)
     {
         _main = new DiscordEmbedItem
         {
             Url = url,
             Color = color,
+            Title = title == null ? null : Limit(title, 256),
             Author = new DiscordEmbedAuthor { Name = Limit(author, 256), IconUrl = UrlHelper.WebUrl(avatar), Url = url }
         };
     }

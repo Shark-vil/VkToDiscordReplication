@@ -26,11 +26,19 @@ namespace VkToDiscordReplication.Service
                 ?? throw new JsonException("Expected a JSON configuration object.");
             var config = original?.DeepClone().AsObject() ?? defaults;
 
-            if (!config.ContainsKey("groups"))
-                config["groups"] = defaults["groups"]!.DeepClone();
+            string vkKey = !config.ContainsKey("vk") && config.ContainsKey("groups") ? "groups" : "vk";
+            if (!config.ContainsKey(vkKey))
+                config["vk"] = config["telegram"] is JsonArray { Count: > 0 }
+                    ? new JsonArray() : defaults["vk"]!.DeepClone();
+            if (!config.ContainsKey("telegram"))
+                config["telegram"] = new JsonArray();
+            if (config["telegram"] is not JsonArray telegram || telegram.Any(item => item is not JsonObject))
+                throw new JsonException("Expected a telegram array of objects.");
 
             var groupDefaults = JsonSerializer.SerializeToNode(new AppConfigDataItem())!.AsObject();
-            foreach (JsonNode? item in config["groups"]?.AsArray() ?? throw new JsonException("Expected a groups array."))
+            if (config[vkKey] is not JsonArray vkGroups)
+                throw new JsonException($"Expected an array for {vkKey}.");
+            foreach (JsonNode? item in vkGroups)
             {
                 var group = item?.AsObject() ?? throw new JsonException("Expected a group object.");
                 foreach (var property in groupDefaults)
@@ -39,6 +47,8 @@ namespace VkToDiscordReplication.Service
             }
 
             var parsed = config.Deserialize<AppConfigData>()!;
+            if (vkKey == "groups")
+                parsed.Vk = vkGroups.Deserialize<AppConfigDataItem[]>()!;
             if (!JsonNode.DeepEquals(original, config))
                 await WriteAtomicallyAsync(path, config.ToJsonString(WriteOptions));
             return parsed;
