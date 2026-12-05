@@ -23,6 +23,10 @@ try
         "tag enables alert placeholder");
     Check(AlertTextHelper.Render(" {{everyone}} post ", alertTags, ["#example"]) == "post",
         "partial tag does not enable alert");
+    Check(AlertTextHelper.Render(" {everyone} {missing} post ", alertTags, ["hello #e"]) == "@everyone  post",
+        "single-brace placeholders support matching and missing tags");
+    Check(AlertTextHelper.Render(" {everyone} post ", alertTags, ["no tag"]) == "post",
+        "single-brace placeholder is removed without a tag");
     string config = Path.Combine(directory.FullName, "config.json");
     Environment.SetEnvironmentVariable(configVariable, config);
     await ConfigService.GetConfigAsync();

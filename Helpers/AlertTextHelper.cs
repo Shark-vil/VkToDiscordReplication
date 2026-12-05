@@ -20,7 +20,7 @@ internal static class AlertTextHelper
                 replacements[mapping.Placeholder] = mapping.Text ?? "";
         }
 
-        return Regex.Replace(template ?? "", @"\{\{([^{}]+)\}\}", match =>
-            replacements.GetValueOrDefault(match.Groups[1].Value, "")).Trim();
+        return Regex.Replace(template ?? "", @"\{\{([^{}]+)\}\}|\{([^{}]+)\}", match =>
+            replacements.GetValueOrDefault(match.Groups[1].Success ? match.Groups[1].Value : match.Groups[2].Value, "")).Trim();
     }
 }
