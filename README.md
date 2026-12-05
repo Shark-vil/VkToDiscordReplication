@@ -140,7 +140,7 @@ Workflow `Publish Docker image` публикует образ для Linux x64 �
 
 ```yaml
 services:
-  replica:
+  vk-to-ds:
     image: ghcr.io/shark-vil/vk-telegram-repost-to-discord:latest
     environment:
       VKTODISCORD_CONFIG_PATH: /config/config.json
@@ -155,10 +155,10 @@ services:
 mkdir -p config
 sudo chown -R 1654 ./config
 docker compose pull
-docker compose run --rm replica
+docker compose run --rm vk-to-ds
 ```
 
-Отредактируйте `config/config.json` на хосте от `root` или через `sudoedit config/config.json` и запустите `docker compose up -d`. После следующих правок снова назначьте владельца файла командой `sudo chown 1654 ./config/config.json`, если редактор сменил его, и выполните `docker compose restart replica`. В этом же каталоге приложение хранит очередь Telegram и данные о доставленных постах и обработанных историях VK.
+Отредактируйте `config/config.json` на хосте от `root` или через `sudoedit config/config.json` и запустите `docker compose up -d`. После следующих правок снова назначьте владельца файла командой `sudo chown 1654 ./config/config.json`, если редактор сменил его, и выполните `docker compose restart vk-to-ds`. В этом же каталоге приложение хранит очередь Telegram и данные о доставленных постах и обработанных историях VK.
 
 Если пакет закрыт, перед скачиванием выполните `docker login ghcr.io` под аккаунтом с доступом к нему. Для обновления образа выполните `docker compose pull && docker compose up -d`.
 

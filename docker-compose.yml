@@ -1,5 +1,5 @@
 services:
-  replica:
+  vk-to-ds:
     build: .
     environment:
       VKTODISCORD_CONFIG_PATH: /config/config.json
