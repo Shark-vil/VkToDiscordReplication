@@ -4,6 +4,7 @@ using VkToDiscordReplication.Models;
 using VkToDiscordReplication.Models.Discord;
 using VkToDiscordReplication.Models.VKAPI.LongPollUpdate;
 using VkToDiscordReplication.Module;
+using VkToDiscordReplication.Helpers;
 
 namespace VkToDiscordReplication.Service;
 
@@ -18,7 +19,7 @@ internal static class VkPostPublisher
         string url = VkPostRenderer.PostUrl(post, -long.Parse(bot.Config.GroupId));
         var renderer = new VkPostRenderer(bot, url);
         await renderer.AddPostAsync(post);
-        return await PublishAsync(bot, renderer, bot.Config.AlertText ?? "");
+        return await PublishAsync(bot, renderer, AlertTextHelper.Render(bot.Config.AlertText, bot.Config.AlertTags, [post.Text]));
     }
 
     internal static async Task<bool> PublishStoryAsync(BotProfile bot, JsonElement story)

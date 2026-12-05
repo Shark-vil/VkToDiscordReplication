@@ -42,7 +42,8 @@ internal sealed class TelegramPostPublisher(TelegramLinkConfig link, TelegramApi
         if (text.Count > 0)
             builder.AddText(string.Join("\n\n", text));
 
-        string alert = link.AlertText ?? "";
+        string alert = AlertTextHelper.Render(link.AlertText, link.AlertTags,
+            posts.SelectMany(post => new[] { post.String("text"), post.String("caption") }));
         var files = new List<DiscordService.Upload>();
         DirectoryInfo? temporary = null;
         try

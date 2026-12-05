@@ -64,6 +64,9 @@ namespace VkToDiscordReplication.Models.Config
         [JsonPropertyName("alert_text")]
         public string AlertText { get; set; } = "@everyone 📢 Новый пост в группе!";
 
+        [JsonPropertyName("alert_tags")]
+        public Dictionary<string, AlertTag> AlertTags { get; set; } = new();
+
         [JsonPropertyName("discord_upload_limit_mib")]
         public int DiscordUploadLimitMiB { get; set; } = 20;
 

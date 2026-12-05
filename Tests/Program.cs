@@ -15,6 +15,14 @@ var directory = Directory.CreateTempSubdirectory("VkToDiscord-checks-");
 string? previousConfig = Environment.GetEnvironmentVariable(configVariable);
 try
 {
+    var alertTags = new Dictionary<string, AlertTag>
+    {
+        ["e"] = new() { Placeholder = "everyone", Text = "@everyone" }
+    };
+    Check(AlertTextHelper.Render(" {{everyone}} post {{missing}} ", alertTags, ["hello #E!"]) == "@everyone post",
+        "tag enables alert placeholder");
+    Check(AlertTextHelper.Render(" {{everyone}} post ", alertTags, ["#example"]) == "post",
+        "partial tag does not enable alert");
     string config = Path.Combine(directory.FullName, "config.json");
     Environment.SetEnvironmentVariable(configVariable, config);
     await ConfigService.GetConfigAsync();

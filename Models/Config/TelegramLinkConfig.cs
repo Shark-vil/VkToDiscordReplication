@@ -25,6 +25,9 @@ internal sealed class TelegramLinkConfig
     [JsonPropertyName("alert_text")]
     public string AlertText { get; set; } = "";
 
+    [JsonPropertyName("alert_tags")]
+    public Dictionary<string, AlertTag> AlertTags { get; set; } = new();
+
     [JsonPropertyName("discord_upload_limit_mib")]
     public int DiscordUploadLimitMiB { get; set; } = 20;
 }
