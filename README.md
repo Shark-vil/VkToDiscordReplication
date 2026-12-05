@@ -12,8 +12,6 @@
 
 ## Для работы требуется NET 8
 
-Готовый пакет для Linux x64 доступен в разделе **Artifacts** успешной сборки **Build Linux package** в GitHub Actions. Распакуйте архив `VkToDiscordReplication-linux-x64.tar.gz` целиком, чтобы рядом с программой остался каталог `Assets`.
-
 Пример установки на Debian 12
 
 ```bash
@@ -92,6 +90,12 @@ tmux new-session -d -s vktodiscord ./VkToDiscordReplication
 При запуске программа добавляет недостающие поля в существующий конфиг и сохраняет установленные значения. Чтобы указать другой путь к файлу, задайте переменную `VKTODISCORD_CONFIG_PATH`.
 
 ## Docker Compose
+
+Workflow `Publish Docker image` публикует образ для Linux x64 в GitHub Packages. Ветка `master` обновляет тег `latest`, а Git-теги вида `v1.2.3` публикуются как одноимённые теги образа.
+
+```sh
+docker pull ghcr.io/shark-vil/vktodiscordreplication:latest
+```
 
 Создайте каталог `config`. На Linux с UID или GID, отличными от `1000`, укажите свои идентификаторы для доступа контейнера к каталогу.
 
