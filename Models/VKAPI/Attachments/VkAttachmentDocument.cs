@@ -1,5 +1,7 @@
 ﻿using System.Text.Json.Serialization;
 
+using System.Text.Json;
+
 namespace VkToDiscordReplication.Models.VKAPI.Attachments
 {
     internal class VkAttachmentDocument
@@ -13,19 +15,17 @@ namespace VkToDiscordReplication.Models.VKAPI.Attachments
         [JsonPropertyName("ext")]
         public string Ext { get; set; } = string.Empty;
 
-        //[JsonPropertyName("preview")]
-        //public VkAttachmentPreview? Preview { get; set; }
+        [JsonPropertyName("size")]
+        public long Size { get; set; }
+
+        [JsonPropertyName("owner_id")]
+        public long OwnerId { get; set; }
+
+        [JsonPropertyName("id")]
+        public long Id { get; set; }
+
+        [JsonPropertyName("preview")]
+        public JsonElement Preview { get; set; }
     }
 
-    //internal class VkAttachmentPreview
-    //{
-    //    [JsonPropertyName("video")]
-    //    public VkAttachmentPreviewVideo? Video { get; set; }
-    //}
-
-    //internal class VkAttachmentPreviewVideo
-    //{
-    //    [JsonPropertyName("src")]
-    //    public string Src { get; set; } = string.Empty;
-    //}
 }

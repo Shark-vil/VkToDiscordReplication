@@ -11,6 +11,9 @@ namespace VkToDiscordReplication.Models.VKAPI.LongPollUpdate
         [JsonPropertyName("from_id")]
         public long FromId { get; set; }
 
+        [JsonPropertyName("owner_id")]
+        public long OwnerId { get; set; }
+
         [JsonPropertyName("inner_type")]
         public string InnerType { get; set; } = string.Empty;
 
@@ -28,5 +31,8 @@ namespace VkToDiscordReplication.Models.VKAPI.LongPollUpdate
 
         [JsonPropertyName("attachments")]
         public List<VkAttachment> Attachments { get; set; } = new();
+
+        [JsonPropertyName("copy_history")]
+        public List<GetLongPollUpdateItemObject> CopyHistory { get; set; } = new();
     }
 }

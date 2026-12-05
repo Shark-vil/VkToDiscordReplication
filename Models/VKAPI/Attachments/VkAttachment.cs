@@ -1,5 +1,6 @@
 ﻿using System.Text.Json.Serialization;
 using VkToDiscordReplication.Models.VKAPI.Attachments.Photo;
+using System.Text.Json;
 
 namespace VkToDiscordReplication.Models.VKAPI.Attachments
 {
@@ -19,5 +20,8 @@ namespace VkToDiscordReplication.Models.VKAPI.Attachments
 
         [JsonPropertyName("poll")]
         public VkAttachmentPoll? Poll { get; set; }
+
+        [JsonExtensionData]
+        public Dictionary<string, JsonElement> Extra { get; set; } = new();
     }
 }

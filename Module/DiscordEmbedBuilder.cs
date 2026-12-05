@@ -1,88 +1,55 @@
-﻿using VkToDiscordReplication.Models.Discord;
+using System.Text;
+using VkToDiscordReplication.Helpers;
+using VkToDiscordReplication.Models.Discord;
 
-namespace VkToDiscordReplication.Module
+namespace VkToDiscordReplication.Module;
+
+internal sealed class DiscordEmbedBuilder
 {
-    internal class DiscordEmbedBuilder
+    private readonly DiscordEmbedItem _main;
+    private readonly List<DiscordEmbedItem> _images = new();
+    private readonly StringBuilder _text = new();
+
+    internal DiscordEmbedBuilder(string url, string author, string avatar, int? color)
     {
-        private DiscordEmbed _embed { get; set; }
-        private DiscordEmbedItem _firstEmbedItem
+        _main = new DiscordEmbedItem
         {
-            get
-            {
-                if (_embed.Embeds == null)
-                    throw new NullReferenceException(nameof(_embed.Embeds));
-                return _embed.Embeds[0];
-            }
-        }
-        private string _embedUrl { get; set; }
+            Url = url,
+            Color = color,
+            Author = new DiscordEmbedAuthor { Name = Limit(author, 256), IconUrl = UrlHelper.WebUrl(avatar), Url = url }
+        };
+    }
 
-        public DiscordEmbedBuilder(string embedUrl)
+    internal void AddText(string text) => _text.Append(text);
+
+    internal void AddImage(string? image)
+    {
+        if (UrlHelper.WebUrl(image) is not { } url)
+            return;
+
+        if (_main.Image == null)
+            _main.Image = new DiscordEmbedImage { Url = url };
+        else if (_images.Count < 9 && _main.Image.Url != url && !_images.Any(item => item.Image!.Url == url))
+            _images.Add(new DiscordEmbedItem { Url = url, Image = new DiscordEmbedImage { Url = url } });
+    }
+
+    internal DiscordEmbed Build(string alert, IReadOnlyList<DiscordEmbedItem> previews)
+    {
+        _main.Description = _text.Length == 0 ? null : Limit(_text.ToString(), 4096, "…");
+        return new DiscordEmbed
         {
-            _embed = new DiscordEmbed
-            {
-               Embeds = new List<DiscordEmbedItem>
-               {
-                   new DiscordEmbedItem
-                   {
-                       Url = embedUrl,
-                   }
-               }
-            };
-            _embedUrl = embedUrl;
-        }
+            Content = Limit(alert, 2000),
+            Embeds = [_main, .. previews.Take(9), .. _images.Take(Math.Max(0, 9 - previews.Count))]
+        };
+    }
 
-        public void SetContent(string content) => _embed.Content = content;
-
-        public void SetColor(int color) => _firstEmbedItem.Color = color;
-
-        public void SetAuthor(string name, string iconUrl, string url)
-        {
-            _firstEmbedItem.Author = new DiscordEmbedAuthor
-            {
-                Name = name,
-                IconUrl = iconUrl,
-                Url = url
-            };
-        }
-
-        public void AddText(string text)
-        {
-            if (_firstEmbedItem.Description == null)
-                _firstEmbedItem.Description = text;
-            else
-                _firstEmbedItem.Description += text;
-        }
-
-        public void AddImage(string imageUrl)
-        {
-            if (_embed.Embeds == null)
-                throw new NullReferenceException(nameof(_embed.Embeds));
-
-            _embed.Embeds.Add(new DiscordEmbedItem
-            {
-                Url = _embedUrl,
-                Image = new DiscordEmbedImage
-                {
-                    Url = imageUrl
-                }
-            });
-        }
-
-        //public void AddVideo(string videoUrl)
-        //{
-        //    if (_embed.Embeds == null)
-        //        throw new NullReferenceException(nameof(_embed.Embeds));
-
-        //    _embed.Embeds.Add(new DiscordEmbedItem
-        //    {
-        //        Url = _embedUrl,
-        //        Video = new DiscordEmbedVideo
-        //        {
-        //            Url = videoUrl
-        //        }
-        //    });
-        //}
-
-        public DiscordEmbed Build() => _embed;
+    internal static string Limit(string text, int limit, string suffix = "")
+    {
+        if (text.Length <= limit)
+            return text;
+        int length = limit - suffix.Length;
+        if (length > 0 && char.IsHighSurrogate(text[length - 1]))
+            length--;
+        return text[..length] + suffix;
     }
 }

@@ -1,9 +1,8 @@
 ﻿using Microsoft.Extensions.Logging;
-using System.Runtime.InteropServices;
+using System.Collections.Concurrent;
 using VkToDiscordReplication.Helpers;
 using VkToDiscordReplication.Models;
 using VkToDiscordReplication.Models.Config;
-using VkToDiscordReplication.Models.Discord;
 using VkToDiscordReplication.Models.VKAPI.GetById;
 using VkToDiscordReplication.Models.VKAPI.LongPollUpdate;
 using VkToDiscordReplication.Service;
@@ -14,6 +13,7 @@ namespace VkToDiscordReplication
     {
         private static List<Task> _botsTasks = new List<Task>();
         private ILogger<App> _logger;
+        private readonly ConcurrentDictionary<string, StoryService> _storiesByWebhook = new(StringComparer.Ordinal);
 
         public App()
         {
@@ -22,10 +22,6 @@ namespace VkToDiscordReplication
 
         internal async Task RunAsync()
         {
-#if DEBUG
-            await DownloadYtDlpAsync();
-#endif
-
             AppConfigData configGroups;
             try
             {
@@ -56,9 +52,14 @@ namespace VkToDiscordReplication
                 return;
             }
 
-            if (string.IsNullOrWhiteSpace(config.GroupId))
+            if (!long.TryParse(config.GroupId, out long groupId) || groupId <= 0)
             {
-                _logger.LogError("GroupId not set");
+                _logger.LogError("GroupId must be a positive number");
+                return;
+            }
+            if (UrlHelper.WebUrl(config.DiscordWebhook) == null)
+            {
+                _logger.LogError("DiscordWebhook not set");
                 return;
             }
 
@@ -66,11 +67,19 @@ namespace VkToDiscordReplication
 
             _logger.LogInformation("Starting a group bot - {0}", bot.IdFromLog);
 
+            var stories = _storiesByWebhook.GetOrAdd(config.DiscordWebhook, webhook => new StoryService(webhook));
+            await RunWallAsync(bot, groupId, stories);
+        }
+
+        private async Task RunWallAsync(BotProfile bot, long groupId, StoryService stories)
+        {
             while (true)
             {
+                await stories.CheckIfDueAsync(bot, groupId);
                 if (bot.ServerUpdateRequired && !await UpdateLongPollServerAsync(bot))
                 {
                     _logger.LogWarning("[{0}] Failed to get LongPoll server", bot.IdFromLog);
+                    await Task.Delay(TimeSpan.FromSeconds(5));
                     continue;
                 }
 
@@ -107,56 +116,23 @@ namespace VkToDiscordReplication
 
                 foreach (GetLongPollUpdateItem update in updateData.Updates)
                 {
-                    if (update.Object == null
-                    || update.Type != "wall_post_new"
-                    || (string.IsNullOrWhiteSpace(update.Object.Text) && update.Object.Attachments.Count == 0))
+                    if (update.Type != "wall_post_new" || update.Object is not { } post
+                        || (string.IsNullOrWhiteSpace(post.Text) && (post.Attachments?.Count ?? 0) == 0
+                            && (post.CopyHistory?.Count ?? 0) == 0 && post.PostType != "copy"))
                         continue;
 
-                    DiscordEmbed embed = DiscordService.MakeEmbeded(bot, update);
-                    int repeat = 0;
-                    const int maxRepeat = 3;
-
-                    while (repeat < maxRepeat)
+                    try
                     {
-                        if (await DiscordService.SendWebhookAsync(bot, embed) && embed.Embeds != null && embed.Embeds.Count != 0)
-                        {
-                            _logger.LogInformation("[{0}] Successful replication of post - {1}", bot.IdFromLog, embed.Embeds[0].Url);
-                            break;
-                        }
-                        repeat++;
+                        if (await stories.PublishWallPostAsync(bot, groupId, post))
+                            _logger.LogInformation("[{Group}] Replicated VK post {Post}", bot.IdFromLog, post.Id);
+                    }
+                    catch (Exception ex)
+                    {
+                        _logger.LogError("[{Group}] VK post {Post} failed ({Error})", bot.IdFromLog, post.Id, ex.GetType().Name);
                     }
                 }
             }
         }
-
-#if DEBUG
-        private async Task DownloadYtDlpAsync()
-        {
-            string? ytDlpUrl = null;
-            string? ytDlpPath = null;
-
-            if (RuntimeInformation.IsOSPlatform(OSPlatform.Linux))
-            {
-                ytDlpUrl = "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_linux";
-                ytDlpPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "yt_dlp_linux");
-            }
-            else if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
-            {
-                ytDlpUrl = "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_x86.exe";
-                ytDlpPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "yt_dlp_win.exe");
-            }
-
-            if (!string.IsNullOrEmpty(ytDlpUrl) && !string.IsNullOrEmpty(ytDlpPath) && !File.Exists(ytDlpPath))
-                if (await HttpService.DownloadFileAsync(ytDlpUrl, ytDlpPath))
-                {
-                    _logger.LogInformation("The file \"{0}\" was downloaded to directory: \"{1}\".", ytDlpUrl, ytDlpPath);
-                    if (RuntimeInformation.IsOSPlatform(OSPlatform.Linux))
-                        _logger.LogWarning("Please grant execute permissions! Run command in the app directory:\r\nchmod +x {0}\r\nOR\r\nchmod +x {1}", "yt_dlp_linux", ytDlpPath);
-                }
-                else
-                    _logger.LogError("Failed to load file \"{0}\" from path \"{1}\"", ytDlpUrl, ytDlpPath);
-        }
-#endif
 
         private async Task InitBotInfoAsync(BotProfile bot)
         {
@@ -178,7 +154,7 @@ namespace VkToDiscordReplication
                 }
                 catch (Exception ex)
                 {
-                    _logger.LogError("[{0}] Error retrieving group data: {1}", bot.IdFromLog, ex);
+                    _logger.LogError("[{Group}] Error retrieving group data ({Error})", bot.IdFromLog, ex.GetType().Name);
                 }
             }
 
@@ -195,12 +171,12 @@ namespace VkToDiscordReplication
             {
                 bot.LongPollServer = await VkApiService.GetLongPollServerAsync(bot);
                 bot.ServerUpdateRequired = false;
-                _logger.LogInformation("[{0}] Found new LongPoll server - {1}", bot.IdFromLog, bot.LongPollServer.Server);
+                _logger.LogInformation("[{Group}] Connected to VK Long Poll", bot.IdFromLog);
                 return true;
             }
             catch (Exception ex)
             {
-                _logger.LogError("[{0}] Error getting LongPoll server: {1}", bot.IdFromLog, ex);
+                _logger.LogError("[{Group}] Error getting Long Poll server ({Error})", bot.IdFromLog, ex.GetType().Name);
                 return false;
             }
         }
@@ -216,7 +192,7 @@ namespace VkToDiscordReplication
             }
             catch (Exception ex)
             {
-                _logger.LogError("[{0}] Error receiving updates: {1}", bot.IdFromLog, ex);
+                _logger.LogError("[{Group}] Error receiving updates ({Error})", bot.IdFromLog, ex.GetType().Name);
             }
 
             return null;

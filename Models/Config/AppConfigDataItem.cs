@@ -64,6 +64,15 @@ namespace VkToDiscordReplication.Models.Config
         [JsonPropertyName("alert_text")]
         public string AlertText { get; set; } = "@everyone 📢 Новый пост в группе!";
 
+        [JsonPropertyName("discord_upload_limit_mib")]
+        public int DiscordUploadLimitMiB { get; set; } = 20;
+
+        [JsonPropertyName("max_video_duration_seconds")]
+        public int MaxVideoDurationSeconds { get; set; } = 180;
+
+        [JsonPropertyName("yt_dlp_proxy")]
+        public string YtDlpProxy { get; set; } = string.Empty;
+
         [JsonIgnore]
         public string CustomNameDefault { get; private set; } = "VK to Discord";
 

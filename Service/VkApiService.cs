@@ -51,7 +51,7 @@ namespace VkToDiscordReplication.Service
                 new System.Collections.Specialized.NameValueCollection
                 {
                     { "act", "a_check" },
-                    { "wait", "90" },
+                    { "wait", "25" },
                     { "key", longPollData.Key },
                     { "ts", longPollData.Ts },
                     { "mode", "8" },
@@ -63,7 +63,7 @@ namespace VkToDiscordReplication.Service
             
             try
             {
-                responseJson = await HttpService.GetAsync(apiUrl, TimeSpan.FromSeconds(90));
+                responseJson = await HttpService.GetAsync(apiUrl, TimeSpan.FromSeconds(35));
             }
             catch (TaskCanceledException)
             {
@@ -106,5 +106,40 @@ namespace VkToDiscordReplication.Service
 
             return responseObject.Response.Groups[0];
         }
+
+        internal static async Task<IReadOnlyList<JsonElement>> GetStoriesAsync(BotProfile bot, string? id = null)
+        {
+            long ownerId = -long.Parse(bot.Config.GroupId);
+            string method = id == null ? "stories.get" : "stories.getById";
+            string url = UrlHelper.SetQueryFromUrl("https://api.vk.com/method/" + method, new()
+            {
+                { "access_token", bot.Config.AccessToken },
+                { "v", string.IsNullOrWhiteSpace(bot.Config.LongpollVersion) ? "5.150" : bot.Config.LongpollVersion },
+                { "owner_id", id == null ? ownerId.ToString() : null },
+                { "stories", id }
+            });
+            using var json = JsonDocument.Parse(await HttpService.GetAsync(url, TimeSpan.FromSeconds(15)));
+            if (json.RootElement.Get("error") is { ValueKind: JsonValueKind.Object } error)
+                throw new InvalidOperationException($"VK {method} returned error {error.Number("error_code")}.");
+
+            var response = json.RootElement.Get("response");
+            if (response.ValueKind is not (JsonValueKind.Object or JsonValueKind.Array))
+                throw new JsonException($"VK {method} response is missing.");
+
+            return ReadStories(response).Select(story => story.Clone()).ToArray();
+        }
+
+        internal static IEnumerable<JsonElement> ReadStories(JsonElement node)
+        {
+            if (node.ValueKind == JsonValueKind.Array)
+                return node.Items().SelectMany(ReadStories);
+            if (node.Number("id") != 0 && node.Number("owner_id") != 0)
+                return [node];
+            return ReadStoryChildren(node);
+        }
+
+        private static IEnumerable<JsonElement> ReadStoryChildren(JsonElement node) =>
+            node.Get("items").Items().Concat(node.Get("stories").Items())
+                .Concat(node.Get("grouped").Items()).SelectMany(ReadStories);
     }
 }

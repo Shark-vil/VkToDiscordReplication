@@ -1,82 +1,82 @@
-﻿namespace VkToDiscordReplication.Service
+using System.Buffers;
+using VkToDiscordReplication.Helpers;
+
+namespace VkToDiscordReplication.Service;
+
+internal static class HttpService
 {
-    internal static class HttpService
+    private static readonly HttpClient Client = new() { Timeout = TimeSpan.FromSeconds(60) };
+    private static readonly HttpClient VkMediaClient = new(new HttpClientHandler
     {
-        private static TimeSpan _defaultTimeOut { get { return TimeSpan.FromSeconds(60); } }
+        AllowAutoRedirect = false,
+        UseCookies = false
+    });
 
-        private static HttpClient _httpClient
+    static HttpService() => Client.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0");
+
+    internal static async Task<string> GetAsync(string url, TimeSpan? requestTimeout = null)
+    {
+        using var timeout = new CancellationTokenSource(requestTimeout ?? TimeSpan.FromSeconds(60));
+        return await Client.GetStringAsync(url, timeout.Token);
+    }
+
+    internal static async Task<HttpResponseMessage> PostAsync(string url, HttpContent content)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        return await Client.PostAsync(url, content, timeout.Token);
+    }
+
+    internal static async Task<bool> DownloadVkMediaAsync(string url, string path, long limit, CancellationToken token)
+    {
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri))
+            return false;
+
+        try
         {
-            get
+            for (int redirects = 0; redirects < 5 && UrlHelper.IsVkMedia(uri); redirects++)
             {
-                if (_httpClientValue == null)
+                using var request = new HttpRequestMessage(HttpMethod.Get, uri);
+                request.Headers.UserAgent.ParseAdd("Mozilla/5.0");
+                using var response = await VkMediaClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token);
+                if ((int)response.StatusCode is >= 300 and < 400 && response.Headers.Location is { } location)
                 {
-                    _httpClientValue = new HttpClient();
-                    _httpClientValue.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36");
-                    _httpClientValue.DefaultRequestHeaders.Add("Connection", "keep-alive");
-                    _httpClientValue.Timeout = _defaultTimeOut;
+                    uri = new Uri(uri, location);
+                    continue;
                 }
-                return _httpClientValue;
+
+                if (!response.IsSuccessStatusCode || response.Content.Headers.ContentLength > limit)
+                    return false;
+
+                await using var input = await response.Content.ReadAsStreamAsync(token);
+                await using var output = File.Create(path);
+                return await CopyLimitedAsync(input, output, limit, token);
             }
         }
-        private static HttpClient? _httpClientValue;
-
-        internal static async Task<string> PostAsync(string url, HttpContent? content = null, TimeSpan? requestTimeout = null)
+        catch (Exception ex) when (ex is HttpRequestException or IOException or UnauthorizedAccessException or OperationCanceledException)
         {
-            var request = new HttpRequestMessage
-            {
-                Method = HttpMethod.Post,
-                RequestUri = new Uri(url),
-                Content = content
-            };
-
-            using (request)
-            using (CancellationTokenSource cts = new CancellationTokenSource(requestTimeout ?? _defaultTimeOut))
-            using (HttpResponseMessage response = await _httpClient.SendAsync(request, cts.Token))
-            {
-                response.EnsureSuccessStatusCode();
-                return await response.Content.ReadAsStringAsync();
-            }
+            return false;
         }
+        return false;
+    }
 
-        internal static async Task<string> GetAsync(string url, TimeSpan? requestTimeout = null)
+    internal static async Task<bool> CopyLimitedAsync(Stream input, Stream output, long limit, CancellationToken token)
+    {
+        byte[] buffer = ArrayPool<byte>.Shared.Rent(64 * 1024);
+        try
         {
-            using (var request = new HttpRequestMessage(HttpMethod.Get, url))
-            using (CancellationTokenSource cts = new CancellationTokenSource(requestTimeout ?? _defaultTimeOut))
-            using (HttpResponseMessage response = await _httpClient.SendAsync(request, cts.Token))
+            int count;
+            while ((count = await input.ReadAsync(buffer, token)) != 0)
             {
-                response.EnsureSuccessStatusCode();
-                return await response.Content.ReadAsStringAsync();
+                if (count > limit)
+                    return false;
+                await output.WriteAsync(buffer.AsMemory(0, count), token);
+                limit -= count;
             }
+            return true;
         }
-
-        internal static async Task<bool> DownloadFileAsync(string url, string filePath)
+        finally
         {
-            try
-            {
-                using (Stream s = await _httpClient.GetStreamAsync(url))
-                using (var fs = new FileStream(filePath, FileMode.CreateNew))
-                    await s.CopyToAsync(fs);
-
-                return File.Exists(filePath);
-            }
-            catch
-            {
-                return false;
-            }
-        }
-
-        internal static async Task<bool> CheckSuccessAsync(string url, TimeSpan? requestTimeout = null)
-        {
-            try
-            {
-                using var cts = new CancellationTokenSource(requestTimeout ?? _defaultTimeOut);
-                using var response = await _httpClient.GetAsync(url, cts.Token);
-                return response.IsSuccessStatusCode;
-            }
-            catch
-            {
-                return false;
-            }
+            ArrayPool<byte>.Shared.Return(buffer);
         }
     }
 }
