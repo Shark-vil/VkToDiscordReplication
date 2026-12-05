@@ -99,7 +99,6 @@ Workflow `Publish Docker image` публикует образ для Linux x64 �
 services:
   replica:
     image: ghcr.io/shark-vil/vktodiscordreplication:latest
-    user: "${VKTODISCORD_UID:-1000}:${VKTODISCORD_GID:-1000}"
     environment:
       VKTODISCORD_CONFIG_PATH: /config/config.json
     volumes:
@@ -107,16 +106,16 @@ services:
     restart: unless-stopped
 ```
 
-Создайте каталог `config`. На Linux с UID или GID, отличными от `1000`, укажите свои идентификаторы для доступа контейнера к каталогу.
+На Linux один раз создайте каталог `config` и передайте его пользователю образа с UID `1654`. Если уже работаете от `root`, выполните `chown` напрямую.
 
 ```sh
 mkdir -p config
-export VKTODISCORD_UID=$(id -u) VKTODISCORD_GID=$(id -g)
+sudo chown -R 1654 ./config
 docker compose pull
 docker compose run --rm replica
 ```
 
-Отредактируйте `config/config.json` на хосте и запустите `docker compose up -d`. После следующих правок применяйте их через `docker compose restart replica`. В этом же каталоге бот хранит данные о доставленных постах и обработанных историях VK.
+Отредактируйте `config/config.json` на хосте от `root` или через `sudoedit config/config.json` и запустите `docker compose up -d`. После следующих правок снова назначьте владельца файла командой `sudo chown 1654 ./config/config.json`, если редактор сменил его, и выполните `docker compose restart replica`. В этом же каталоге бот хранит данные о доставленных постах и обработанных историях VK.
 
 Если пакет закрыт, перед скачиванием выполните `docker login ghcr.io` под аккаунтом с доступом к нему. Для обновления образа выполните `docker compose pull && docker compose up -d`.
 
