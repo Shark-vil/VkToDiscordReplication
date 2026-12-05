@@ -396,3 +396,10 @@ FodyWeavers.xsd
 
 # JetBrains Rider
 *.sln.iml
+
+# VK tokens, Discord webhook URLs, and local story state
+config.json
+config.json.*.tmp
+/config/
+stories-*.json
+wall-posts-*.txt
