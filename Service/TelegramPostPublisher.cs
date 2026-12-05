@@ -3,6 +3,7 @@ using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using VkToDiscordReplication.Helpers;
 using VkToDiscordReplication.Models.Config;
+using VkToDiscordReplication.Models.Discord;
 using VkToDiscordReplication.Module;
 
 namespace VkToDiscordReplication.Service;
@@ -45,6 +46,7 @@ internal sealed class TelegramPostPublisher(TelegramLinkConfig link, TelegramApi
         string alert = AlertTextHelper.Render(link.AlertText, link.AlertTags,
             posts.SelectMany(post => new[] { post.String("text"), post.String("caption") }));
         var files = new List<DiscordService.Upload>();
+        var photos = new List<DiscordEmbedItem>();
         DirectoryInfo? temporary = null;
         try
         {
@@ -53,6 +55,7 @@ internal sealed class TelegramPostPublisher(TelegramLinkConfig link, TelegramApi
             foreach (var item in media)
             {
                 token.ThrowIfCancellationRequested();
+                string itemUrl = PostUrl(channelId, chat.String("username"), item.Post.Number("message_id"));
                 long limit = Math.Min(available, fileLimit);
                 var file = item.Post.Get(item.Key);
                 if (item.Key == "photo")
@@ -64,22 +67,35 @@ internal sealed class TelegramPostPublisher(TelegramLinkConfig link, TelegramApi
                 {
                     temporary ??= Directory.CreateTempSubdirectory("TelegramToDiscord-");
                     string path = Path.Combine(temporary.FullName, Guid.NewGuid().ToString("N"));
-                    string name = FileName(file, item.Extension, files.Count + 1, item.Post.Flag("has_media_spoiler"));
+                    bool spoiler = item.Post.Flag("has_media_spoiler");
+                    string name = FileName(file, item.Extension, files.Count + 1, spoiler);
                     if (await TryDownloadAsync(id, path, limit, token))
                     {
                         files.Add(new DiscordService.Upload(path, name));
                         available -= new FileInfo(path).Length;
+                        if (item.Key == "photo" && !spoiler)
+                            photos.Add(new DiscordEmbedItem
+                            {
+                                Url = itemUrl,
+                                Image = new DiscordEmbedImage { Url = "attachment://" + name }
+                            });
                         continue;
                     }
                 }
 
-                string itemUrl = PostUrl(channelId, chat.String("username"), item.Post.Number("message_id"));
                 builder.AddText($"\n[{item.Label} в Telegram]({itemUrl})");
             }
 
-            var status = await DiscordService.SendWebhookAsync(link.DiscordWebhook, _source, builder.Build(alert, []), files);
+            var embed = builder.Build(alert, photos.Skip(1).ToArray());
+            if (photos.Count > 0)
+                embed.Embeds![0].Image = photos[0].Image;
+
+            var status = await DiscordService.SendWebhookAsync(link.DiscordWebhook, _source, embed, files);
             if (files.Count > 0 && DiscordService.IsUploadRejection(status))
+            {
+                embed.Embeds![0].Image = null;
                 status = await DiscordService.SendWebhookAsync(link.DiscordWebhook, _source, builder.Build(alert, []), []);
+            }
             return status is null;
         }
         finally

@@ -352,17 +352,21 @@ static async Task CheckTelegramAsync(HttpListener listener, TelegramLinkConfig l
                     [
                       {"update_id":15,"channel_post":{"date":{{{date}}},"message_id":6,"chat":{{{chat}}},"media_group_id":"album",
                         "document":{"file_id":"document","file_name":"report.pdf","file_size":3} }},
-                      {"update_id":16,"channel_post":{"date":{{{date}}},"message_id":7,"chat":{{{chat}}},
+                      {"update_id":16,"channel_post":{"date":{{{date}}},"message_id":9,"chat":{{{chat}}},"media_group_id":"album",
+                        "photo":[{"file_id":"photo","width":400,"file_size":3}] }},
+                      {"update_id":17,"channel_post":{"date":{{{date}}},"message_id":10,"chat":{{{chat}}},"media_group_id":"album",
+                        "photo":[{"file_id":"photo","width":400,"file_size":3}],"has_media_spoiler":true }},
+                      {"update_id":18,"channel_post":{"date":{{{date}}},"message_id":7,"chat":{{{chat}}},
                         "poll":{"question":"Choose","options":[{"text":"First"},{"text":"Second"}]} }},
-                      {"update_id":17,"channel_post":{"date":{{{date}}},"message_id":8,"chat":{{{chat}}},
+                      {"update_id":19,"channel_post":{"date":{{{date}}},"message_id":8,"chat":{{{chat}}},
                         "video":{"file_id":"oversize","file_size":30000000} }}
                     ]
                     """);
             case 3:
-                Check(offset == 18, "acknowledge only the durably queued updates");
+                Check(offset == 20, "acknowledge only the durably queued updates");
                 var stateFile = Directory.EnumerateFiles(stateDirectory, "telegram-*.json").Single();
                 using (var saved = JsonDocument.Parse(await File.ReadAllTextAsync(stateFile, token)))
-                    Check(saved.RootElement.Get("Pending").Items().Count() == 4, "persist album and standalone posts before acknowledgment");
+                    Check(saved.RootElement.Get("Pending").Items().Count() == 6, "persist album and standalone posts before acknowledgment");
                 return TelegramResponse("[]");
             default:
                 Check(offset == 0, "clear the acknowledged offset during idle polling");
@@ -375,16 +379,26 @@ static async Task CheckTelegramAsync(HttpListener listener, TelegramLinkConfig l
     var service = new TelegramReplicationService(link, new TelegramApiService(link.BotToken, client), 123);
     var run = service.RunAsync(cancellation.Token);
     string album = await AcceptAsync(listener, 413, "multipart/form-data");
-    Check(album.Contains("telegram-1.jpg") && album.Contains("telegram-2-report.pdf"), "upload both album items together");
-    Check(album.Contains("[Read](https://example.com/link)") && album.Contains("https://t.me/c/1234567890/4"),
-        "preserve links and caption with a private-post URL");
+    Check(album.Contains("telegram-2-report.pdf") && album.Contains("SPOILER_telegram-4.jpg"),
+        "upload the document and spoiler photo as regular attachments");
+    using (var payload = JsonDocument.Parse(album.Split('\n').Single(line => line.StartsWith("{\"content\":", StringComparison.Ordinal))))
+    {
+        var embeds = payload.RootElement.GetProperty("embeds");
+        Check(embeds.GetArrayLength() == 2 && embeds[0].Get("image").String("url") == "attachment://telegram-1.jpg"
+            && embeds[1].Get("image").String("url") == "attachment://telegram-3.jpg",
+            "put the first photo inside the caption embed and show the next photo in the same message");
+        Check(embeds[0].String("description")!.Contains("[Read](https://example.com/link)")
+            && embeds[0].String("url") == "https://t.me/c/1234567890/4",
+            "preserve links and caption with a private-post URL");
+    }
 
     string fallback = await AcceptAsync(listener, 200, "application/json");
-    Check(fallback.Contains("https://t.me/c/1234567890/4"), "upload rejection keeps the original album link");
+    Check(fallback.Contains("https://t.me/c/1234567890/4") && fallback.Contains("[Read](https://example.com/link)")
+        && !fallback.Contains("attachment://"), "upload rejection preserves the caption and source link without broken images");
     string poll = await AcceptAsync(listener, 200, "application/json");
     Check(poll.Contains("Choose") && poll.Contains("First") && poll.Contains("Second"), "publish Telegram poll as text");
     string video = await AcceptAsync(listener, 400, "application/json");
-    Check(video.Contains("https://t.me/c/1234567890/8") && downloads == 2, "oversize files use source links only");
+    Check(video.Contains("https://t.me/c/1234567890/8") && downloads == 4, "oversize files use source links only");
     cancellation.Cancel();
     await run;
 
