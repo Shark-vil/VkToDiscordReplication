@@ -192,7 +192,22 @@ namespace VkToDiscordReplication.Service
         {
             try
             {
-                return await VkApiService.GetLongPollUpdateAsync(server);
+                var timer = System.Diagnostics.Stopwatch.StartNew();
+                var response = await VkApiService.GetLongPollUpdateAsync(server);
+                _logger.LogInformation(
+                    "[{Group}] VK Long Poll response after {Seconds:F1}s: ts={OldTs}->{NewTs}, failed={Failed}, events={Count}, types={Types}",
+                    bot.IdFromLog, timer.Elapsed.TotalSeconds, server.Ts, response?.Ts,
+                    response?.Failed, response?.Updates?.Count ?? 0,
+                    string.Join(", ", response?.Updates?.Select(update => update.Type).Distinct() ?? []));
+                return response;
+            }
+            catch (OperationCanceledException)
+            {
+                _logger.LogWarning("[{Group}] VK Long Poll timed out after 35s; retrying the same ts={Ts}", bot.IdFromLog, server.Ts);
+            }
+            catch (JsonException ex)
+            {
+                _logger.LogError("[{Group}] Invalid VK Long Poll JSON at {Path}; retrying ts={Ts}", bot.IdFromLog, ex.Path, server.Ts);
             }
             catch (Exception ex)
             {

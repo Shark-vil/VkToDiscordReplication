@@ -71,16 +71,7 @@ namespace VkToDiscordReplication.Service
                 }
             );
 
-            string? responseJson = null;
-            
-            try
-            {
-                responseJson = await HttpService.GetAsync(apiUrl, TimeSpan.FromSeconds(35));
-            }
-            catch (TaskCanceledException)
-            {
-                return null;
-            }
+            string responseJson = await HttpService.GetAsync(apiUrl, TimeSpan.FromSeconds(35));
 
             if (string.IsNullOrEmpty(responseJson))
                 throw new NullReferenceException(nameof(responseJson));
