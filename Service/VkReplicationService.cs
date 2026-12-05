@@ -22,7 +22,13 @@ namespace VkToDiscordReplication.Service
             var bot = new BotProfile(config);
             bot.EmbedColor = ColorHelper.ConvertHexToInt(config.EmbedColor);
 
-            if (string.IsNullOrWhiteSpace(config.AccessToken))
+            if (config.ReceiveMode is not ("longpoll" or "poll"))
+            {
+                _logger.LogError("receive_mode must be longpoll or poll");
+                return;
+            }
+
+            if (string.IsNullOrWhiteSpace(config.ReceiveMode == "poll" ? config.WallAccessToken : config.AccessToken))
             {
                 _logger.LogError("AccessToken not set");
                 return;
@@ -44,6 +50,11 @@ namespace VkToDiscordReplication.Service
             _logger.LogInformation("Starting a group bot - {0}", bot.IdFromLog);
 
             var stories = _storiesByWebhook.GetOrAdd(config.DiscordWebhook, webhook => new VkStoryService(webhook));
+            if (config.ReceiveMode == "poll")
+            {
+                await new VkWallPollingService().RunAsync(bot, groupId, stories);
+                return;
+            }
             await Task.WhenAll(RunWallAsync(bot, groupId, stories), LogLongPollSettingsAsync(bot));
         }
 

@@ -16,6 +16,14 @@ var directory = Directory.CreateTempSubdirectory("VkToDiscord-checks-");
 string? previousConfig = Environment.GetEnvironmentVariable(configVariable);
 try
 {
+    var wallState = new VkWallPollingService.State { StartedAt = 100, Delivered = [20] };
+    wallState = JsonSerializer.Deserialize<VkWallPollingService.State>(JsonSerializer.Serialize(wallState))!;
+    using var wallPosts = JsonDocument.Parse("""
+        [{"id":30,"date":99},{"id":20,"date":101},{"id":10,"date":102},{"id":0,"date":103}]
+        """);
+    Check(wallPosts.RootElement.EnumerateArray().Where(post => VkWallPollingService.ShouldPublish(post, wallState))
+        .Select(post => post.Number("id")).SequenceEqual([10L]),
+        "wall polling skips old and persisted delivered posts but accepts newly published scheduled posts with lower IDs");
     var alertTags = new Dictionary<string, AlertTag>
     {
         ["e"] = new() { Placeholder = "everyone", Text = "@everyone" }

@@ -10,6 +10,12 @@ namespace VkToDiscordReplication.Models.Config
         [JsonPropertyName("access_token")]
         public string AccessToken { get; set; } = string.Empty;
 
+        [JsonPropertyName("wall_access_token")]
+        public string WallAccessToken { get; set; } = string.Empty;
+
+        [JsonPropertyName("receive_mode")]
+        public string ReceiveMode { get; set; } = "longpoll";
+
         /// <summary>
         /// LongPoll version, recommended - 5.150 and above
         /// </summary>
