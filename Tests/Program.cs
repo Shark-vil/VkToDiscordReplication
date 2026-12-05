@@ -6,6 +6,7 @@ using System.Text.Json;
 using VkToDiscordReplication.Models.Config;
 using VkToDiscordReplication.Helpers;
 using VkToDiscordReplication.Models;
+using VkToDiscordReplication.Models.VKAPI.LongPollServer;
 using VkToDiscordReplication.Models.VKAPI.LongPollUpdate;
 using VkToDiscordReplication.Module;
 using VkToDiscordReplication.Service;
@@ -132,6 +133,7 @@ try
     Check(await bad == HttpStatusCode.BadRequest, "a rejected Discord message is not a success");
 
     await CheckStoryPollingAsync(bot, listener, directory.FullName);
+    await CheckVkLongPollAsync(listener, bot.Config.DiscordWebhook);
     await CheckTelegramAsync(listener, telegramOnly.Telegram.Single(), bot.Config.DiscordWebhook, directory.FullName);
 
     if (args.Contains("--media"))
@@ -245,6 +247,53 @@ static async Task<string> AcceptAsync(HttpListener listener, int status, string 
     await context.Response.OutputStream.WriteAsync(bytes);
     context.Response.Close();
     return request;
+}
+
+static async Task CheckVkLongPollAsync(HttpListener listener, string webhook)
+{
+    int sessions = 0;
+    var service = new VkReplicationService(_ => Task.FromResult(new GetLongPollServerItem
+    {
+        Server = listener.Prefixes.Single() + "vk",
+        Key = (++sessions).ToString(),
+        Ts = (sessions * 100).ToString()
+    }));
+    var run = service.RunAsync(new AppConfigDataItem
+    {
+        GroupId = "42",
+        AccessToken = "test",
+        CustomName = "VK test",
+        CustomAvatar = "https://example.com/avatar.png",
+        DiscordWebhook = webhook
+    });
+
+    await PollAsync("1", "100", """{"ts":"101","updates":[]}""");
+    await PollAsync("1", "101", """{"failed":2}""");
+    await PollAsync("2", "101", """
+        {"ts":"102","updates":[
+          {"type":"wall_post_new","object":{"id":43,"owner_id":-42,"text":"Post queued during key renewal"}}
+        ]}
+        """);
+    string post = await AcceptAsync(listener, 200, "application/json");
+    Check(post.Contains("wall-42_43") && post.Contains("Post queued during key renewal"),
+        "publish the queued wall post after key renewal");
+    await PollAsync("2", "102", """{"failed":3}""");
+    await PollAsync("3", "300", """{"failed":1,"ts":"301"}""");
+    await PollAsync("3", "301", """{"failed":4}""");
+    await run.WaitAsync(TimeSpan.FromSeconds(5));
+
+    async Task PollAsync(string key, string ts, string response)
+    {
+        var context = await listener.GetContextAsync().WaitAsync(TimeSpan.FromSeconds(5));
+        var query = context.Request.QueryString;
+        Check(context.Request.Url?.AbsolutePath == "/vk" && query["act"] == "a_check"
+            && query["key"] == key && query["ts"] == ts && query["version"] == "3",
+            $"Long Poll requests key {key} with cursor {ts}");
+        byte[] bytes = Encoding.UTF8.GetBytes(response);
+        context.Response.ContentLength64 = bytes.Length;
+        await context.Response.OutputStream.WriteAsync(bytes);
+        context.Response.Close();
+    }
 }
 
 static async Task CheckTelegramAsync(HttpListener listener, TelegramLinkConfig link, string webhook, string stateDirectory)

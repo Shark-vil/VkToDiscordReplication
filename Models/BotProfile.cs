@@ -1,5 +1,4 @@
 ﻿using VkToDiscordReplication.Models.Config;
-using VkToDiscordReplication.Models.VKAPI.LongPollServer;
 
 namespace VkToDiscordReplication.Models
 {
@@ -8,10 +7,6 @@ namespace VkToDiscordReplication.Models
         internal string GroupName { get; set; } = string.Empty;
 
         internal string GroupAvatarUrl { get; set; } = string.Empty;
-
-        internal GetLongPollServerItem? LongPollServer { get; set; }
-
-        internal bool ServerUpdateRequired { get; set; } = true;
 
         internal int? EmbedColor { get; set; }
 

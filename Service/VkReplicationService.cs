@@ -4,11 +4,12 @@ using VkToDiscordReplication.Helpers;
 using VkToDiscordReplication.Models;
 using VkToDiscordReplication.Models.Config;
 using VkToDiscordReplication.Models.VKAPI.GetById;
+using VkToDiscordReplication.Models.VKAPI.LongPollServer;
 using VkToDiscordReplication.Models.VKAPI.LongPollUpdate;
 
 namespace VkToDiscordReplication.Service
 {
-    internal sealed class VkReplicationService
+    internal sealed class VkReplicationService(Func<BotProfile, Task<GetLongPollServerItem>>? getLongPollServer = null)
     {
         private readonly ILogger<VkReplicationService> _logger = LoggerService.GetLogger<VkReplicationService>();
         private readonly ConcurrentDictionary<string, VkStoryService> _storiesByWebhook = new(StringComparer.Ordinal);
@@ -45,54 +46,58 @@ namespace VkToDiscordReplication.Service
 
         private async Task RunWallAsync(BotProfile bot, long groupId, VkStoryService stories)
         {
+            GetLongPollServerItem? server = null;
+            string? resumeTs = null;
             while (true)
             {
                 await stories.CheckIfDueAsync(bot, groupId);
-                if (bot.ServerUpdateRequired && !await UpdateLongPollServerAsync(bot))
+                server ??= await UpdateLongPollServerAsync(bot, resumeTs);
+                if (server == null)
                 {
-                    _logger.LogWarning("[{0}] Failed to get LongPoll server", bot.IdFromLog);
                     await Task.Delay(TimeSpan.FromSeconds(5));
                     continue;
                 }
 
-                if (bot.LongPollServer == null)
-                    throw new NullReferenceException(nameof(bot.LongPollServer));
-
-                GetLongPollUpdateResponse? updateData = await CheckUpdatesAsync(bot);
-                if (updateData != null)
-                {
-                    if (!string.IsNullOrEmpty(updateData.Ts) && bot.LongPollServer.Ts != updateData.Ts)
-                    {
-                        _logger.LogInformation("[{0}] TS updated, old - \"{1}\", new - \"{2}\"", bot.IdFromLog, bot.LongPollServer.Ts, updateData.Ts);
-                        bot.LongPollServer.Ts = updateData.Ts;
-                    }
-
-                    switch (updateData.Failed)
-                    {
-                        case 1:
-                            _logger.LogWarning("[{0}] If the event history is out of date or partially lost, the application can retrieve events further using the new ts value from the response.", bot.IdFromLog);
-                            continue;
-                        case 2:
-                        case 3:
-                            bot.ServerUpdateRequired = true;
-                            _logger.LogWarning("[{0}] The server session is out of date and needs to be refreshed.", bot.IdFromLog);
-                            continue;
-                        case 4:
-                            _logger.LogError($"[{{0}}] An invalid version number was passed in the version parameter.", bot.IdFromLog);
-                            return;
-                    }
-                }
-
-                if (updateData == null || updateData.Updates == null || updateData.Updates.Count == 0)
+                GetLongPollUpdateResponse? updateData = await CheckUpdatesAsync(bot, server);
+                if (updateData == null)
                     continue;
 
-                foreach (GetLongPollUpdateItem update in updateData.Updates)
+                switch (updateData.Failed)
                 {
-                    if (update.Type != "wall_post_new" || update.Object is not { } post
-                        || (string.IsNullOrWhiteSpace(post.Text) && (post.Attachments?.Count ?? 0) == 0
-                            && (post.CopyHistory?.Count ?? 0) == 0 && post.PostType != "copy"))
+                    case 1:
+                        if (!string.IsNullOrEmpty(updateData.Ts))
+                            server.Ts = updateData.Ts;
+                        _logger.LogWarning("[{Group}] VK Long Poll event history expired (failed=1)", bot.IdFromLog);
+                        continue;
+                    case 2:
+                    case 3:
+                        // Only an expired key allows resuming at the previous cursor.
+                        resumeTs = updateData.Failed == 2 ? server.Ts : null;
+                        server = null;
+                        _logger.LogWarning("[{Group}] Refreshing VK Long Poll session (failed={Code})", bot.IdFromLog, updateData.Failed);
+                        continue;
+                    case 4:
+                        _logger.LogError("[{Group}] VK Long Poll rejected the protocol version (failed=4)", bot.IdFromLog);
+                        return;
+                }
+
+                if (!string.IsNullOrEmpty(updateData.Ts))
+                    server.Ts = updateData.Ts;
+
+                foreach (GetLongPollUpdateItem update in updateData.Updates ?? [])
+                {
+                    if (update.Type != "wall_post_new")
                         continue;
 
+                    if (update.Object is not { Id: > 0 } post
+                        || (string.IsNullOrWhiteSpace(post.Text) && (post.Attachments?.Count ?? 0) == 0
+                            && (post.CopyHistory?.Count ?? 0) == 0 && post.PostType != "copy"))
+                    {
+                        _logger.LogWarning("[{Group}] Skipped VK wall_post_new with missing post ID or content", bot.IdFromLog);
+                        continue;
+                    }
+
+                    _logger.LogInformation("[{Group}] Received VK post {Post} from Long Poll", bot.IdFromLog, post.Id);
                     try
                     {
                         if (await stories.PublishWallPostAsync(bot, groupId, post))
@@ -137,30 +142,28 @@ namespace VkToDiscordReplication.Service
                 bot.GroupAvatarUrl = string.IsNullOrWhiteSpace(config.CustomAvatar) ? config.CustomAvatarDefault : config.CustomAvatar;
         }
 
-        private async Task<bool> UpdateLongPollServerAsync(BotProfile bot)
+        private async Task<GetLongPollServerItem?> UpdateLongPollServerAsync(BotProfile bot, string? resumeTs)
         {
             try
             {
-                bot.LongPollServer = await VkApiService.GetLongPollServerAsync(bot);
-                bot.ServerUpdateRequired = false;
+                var server = await (getLongPollServer ?? VkApiService.GetLongPollServerAsync)(bot);
+                if (resumeTs != null)
+                    server.Ts = resumeTs;
                 _logger.LogInformation("[{Group}] Connected to VK Long Poll", bot.IdFromLog);
-                return true;
+                return server;
             }
             catch (Exception ex)
             {
                 _logger.LogError("[{Group}] Error getting Long Poll server ({Error})", bot.IdFromLog, ex.GetType().Name);
-                return false;
+                return null;
             }
         }
 
-        private async Task<GetLongPollUpdateResponse?> CheckUpdatesAsync(BotProfile bot)
+        private async Task<GetLongPollUpdateResponse?> CheckUpdatesAsync(BotProfile bot, GetLongPollServerItem server)
         {
-            if (bot.LongPollServer == null)
-                throw new NullReferenceException(nameof(bot.LongPollServer));
-
             try
             {
-                return await VkApiService.GetLongPollUpdateAsync(bot.LongPollServer);
+                return await VkApiService.GetLongPollUpdateAsync(server);
             }
             catch (Exception ex)
             {

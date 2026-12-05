@@ -91,6 +91,8 @@ tmux new-session -d -s vktodiscord ./VkToDiscordReplication
 
 В старых конфигах поддерживается ключ `groups`. Если указаны оба ключа, приложение использует `vk`, даже если этот массив пуст.
 
+В настройках сообщества VK включите Long Poll API и событие «Новая запись на стене» (`wall_post_new`). При получении записи приложение пишет `Received VK post`, после подтверждения от Discord — `Replicated VK post`. [Настройки событий Long Poll](https://github.com/VKCOM/vk-php-sdk#61-long-poll)
+
 Для условного упоминания добавьте в настройку сообщества VK или канала Telegram поля:
 
 ```json
