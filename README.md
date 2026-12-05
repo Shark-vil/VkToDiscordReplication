@@ -93,8 +93,18 @@ tmux new-session -d -s vktodiscord ./VkToDiscordReplication
 
 Workflow `Publish Docker image` публикует образ для Linux x64 в GitHub Packages. Ветка `master` обновляет тег `latest`, а Git-теги вида `v1.2.3` публикуются как одноимённые теги образа.
 
-```sh
-docker pull ghcr.io/shark-vil/vktodiscordreplication:latest
+Сохраните этот пример в файл `docker-compose.yml`.
+
+```yaml
+services:
+  replica:
+    image: ghcr.io/shark-vil/vktodiscordreplication:latest
+    user: "${VKTODISCORD_UID:-1000}:${VKTODISCORD_GID:-1000}"
+    environment:
+      VKTODISCORD_CONFIG_PATH: /config/config.json
+    volumes:
+      - ./config:/config
+    restart: unless-stopped
 ```
 
 Создайте каталог `config`. На Linux с UID или GID, отличными от `1000`, укажите свои идентификаторы для доступа контейнера к каталогу.
@@ -102,9 +112,12 @@ docker pull ghcr.io/shark-vil/vktodiscordreplication:latest
 ```sh
 mkdir -p config
 export VKTODISCORD_UID=$(id -u) VKTODISCORD_GID=$(id -g)
-docker compose run --build --rm replica
+docker compose pull
+docker compose run --rm replica
 ```
 
 Отредактируйте `config/config.json` на хосте и запустите `docker compose up -d`. После следующих правок применяйте их через `docker compose restart replica`. В этом же каталоге бот хранит данные о доставленных постах и обработанных историях VK.
+
+Если пакет закрыт, перед скачиванием выполните `docker login ghcr.io` под аккаунтом с доступом к нему. Для обновления образа выполните `docker compose pull && docker compose up -d`.
 
 В образ включены `yt-dlp`, `ffmpeg` и `ffprobe`. При запуске без Docker их можно установить в `PATH`. Поддержанные вложения и ограничения токена описаны в [MEDIA_SUPPORT.md](MEDIA_SUPPORT.md).
